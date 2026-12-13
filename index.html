@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>橋牌 Bridge｜叫牌・明手・吃墩對局</title>
+<meta name="description" content="合約橋牌：發牌、簡化叫牌系統、明手、王牌吃墩、合約計分，與三位 AI 對局，先到 1000 分獲勝。">
+<style>
+:root{--bg:#0e2a1e;--panel:#16382a;--ink:#eef5ee;--muted:#a9c4b2;--gold:#e8b64c;--line:#2c5a44;--red:#d64545;--card:#fffdf4}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(120% 90% at 50% 0,#1d4d36 0,var(--bg) 60%);color:var(--ink);line-height:1.55;min-height:100vh}
+button{font:inherit;cursor:pointer}.wrap{max-width:1000px;margin:0 auto;padding:0 12px 40px}
+header{text-align:center;padding:20px 0 6px}h1{margin:4px 0;font-size:clamp(24px,6vw,38px);letter-spacing:.05em}
+.sub{color:var(--muted);margin:0 auto;max-width:680px;font-size:14px}
+.hud{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0}
+.hud span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px}
+.hud b{color:var(--gold)}
+#status{text-align:center;font-size:17px;font-weight:800;padding:6px;min-height:40px}
+.table{background:linear-gradient(160deg,#1a6b46,#0f4d30);border:6px solid #5b3a1e;border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:12px}
+.midrow{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:10px;align-items:center;margin:8px 0}
+.seat{background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:8px;min-height:84px;text-align:center}
+.seat.turn{outline:3px solid var(--gold)}
+.seat h3{color:#d8ecdd}
+.hand{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}
+.pcard{background:var(--card);color:#1d2a24;border-radius:6px;padding:4px 5px;font-weight:800;font-size:15px;min-width:36px;text-align:center;border:1px solid #ccc;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.pcard.red{color:var(--red)}
+button.pcard:hover{transform:translateY(-3px)}
+button.pcard:disabled{opacity:.38;cursor:not-allowed;transform:none}
+.backs{font-size:20px;letter-spacing:-6px;color:#bcd6c4}
+.trick{background:rgba(0,0,0,.3);border-radius:14px;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:10px;text-align:center}
+.trick .played{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.trick .slot{text-align:center;font-size:12px;color:var(--muted)}
+.trick .slot .pcard{font-size:20px;min-width:48px;padding:8px 6px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0}
+.panel h2{margin:2px 0 10px;font-size:16px}
+#auction{display:flex;flex-wrap:wrap;gap:6px;font-size:14px}
+#auction span{background:rgba(0,0,0,.25);border-radius:8px;padding:3px 9px}
+#auction span.red{color:#ff9a9a}
+.bidgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-width:520px}
+.bidgrid button,.btn{background:#1e4a35;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 4px;font-weight:800}
+.bidgrid button:disabled{opacity:.3;cursor:not-allowed}
+.bidgrid button.red{color:#ff9a9a}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0}
+.btn{border-radius:999px;padding:9px 18px}
+.btn.primary{background:var(--gold);color:#3a2a05;border-color:var(--gold)}
+section.rules{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:18px 0;font-size:14px}
+section.rules h2{margin:4px 0 8px;font-size:18px}section.rules li{margin:3px 0}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-height:1.7}
+@media(max-width:640px){.midrow{grid-template-columns:1fr 1.2fr 1fr}.pcard{min-width:30px;font-size:13px;padding:3px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>♠️ 橋牌 Bridge</h1>
+<p class="sub">你坐南家，與北家搭檔對抗東西家 AI。叫牌定合約、明手攤牌、吃墩計分——先累積到 <b>1000 分</b>的一方贏得比賽。</p>
+</header>
+<div class="hud" id="hud"></div>
+<div id="status" aria-live="polite"></div>
+<div class="table">
+  <div class="seat" id="seat0"></div>
+  <div class="midrow">
+    <div class="seat" id="seat3"></div>
+    <div class="trick" id="trick"></div>
+    <div class="seat" id="seat1"></div>
+  </div>
+  <div class="seat" id="seat2"></div>
+</div>
+<div class="panel" id="bidPanel">
+  <h2>🗣️ 叫牌</h2>
+  <div id="auction"></div>
+  <div id="bidControls" style="margin-top:12px"></div>
+</div>
+<div class="toolbar">
+  <button class="btn primary" id="nextBtn" style="display:none">下一副牌 ▶</button>
+  <button class="btn" id="restartBtn">↻ 重新開始比賽</button>
+</div>
+<section class="rules">
+<h2>📜 規則與範圍（簡化系統，開打前請先讀）</h2>
+<ul>
+<li><b>座位：</b>你固定坐<b>南家</b>，北家為搭檔（AI 叫牌；若南北家得合約，打牌時北家手牌由你代打），東西家為 AI 對手。發牌人每副輪替。</li>
+<li><b>叫牌（簡化自然制）：</b>叫品由低至高 ♣ &lt; ♦ &lt; ♥ &lt; ♠ &lt; 無王（NT），階數 1–7；每次叫牌須高於目前最高叫品，或 Pass。三家連續 Pass（且已有人叫牌）結束叫牌；四家全 Pass 則流局重發。<b>不含</b>賭倍（Double）／再賭倍與任何特約（如 Stayman、轉換叫）。</li>
+<li><b>AI 叫牌邏輯（簡化）：</b>以大牌點（A=4、K=3、Q=2、J=1）＋長門點估算牌力；12 點以上開叫（15–17 點平均牌型開 1NT，否則開最長門）；應叫／加叫依與搭檔的合計點數決定目標階數（約 26 點叫高花成局、25 點 3NT、29 點低花成局、33 點小滿貫、37 點大滿貫）；有 5 張以上門與 12 點以上可爭叫。</li>
+<li><b>合約與莊家：</b>最終叫品為合約；莊家為得標方中<b>最先叫出該門（或 NT）</b>的一家，其搭檔為<b>明手</b>，首攻後攤牌。莊家左手邊首攻。</li>
+<li><b>打牌：</b>必須<b>跟花色</b>（有領出花色不可墊別門）；無該門時可用王牌將吃或墊牌。每墩由最大王牌、否則領出花色最大牌者贏得，並領出下一墩。共 13 墩。</li>
+<li><b>計分（簡化複式、全程無身價）：</b>低花每墩 20、高花每墩 30、NT 首墩 40 其後每墩 30；合約墩分 ≥100 得成局獎 300，否則部分合約獎 50；小滿貫（6 階）獎 500、大滿貫（7 階）獎 1000；超墩依該門墩值計；宕墩每墩罰 50 分給防守方。不含賭倍計分與身價差異。</li>
+<li><b>勝負：</b>逐副累計南北 vs 東西總分，先達 1000 分者贏得比賽。</li>
+</ul>
+</section>
+<footer>
+免責聲明：本網站為非營利、僅供教育與娛樂用途的免費小遊戲；叫牌與計分為上述簡化系統，不構成任何建議。使用風險自負。<br>
+Disclaimer: Non-profit fan-made game for educational/entertainment purposes only. No warranty.
+</footer>
+</div>
+<script>
+(function(){
+'use strict';
+// seats: 0=N 1=E 2=S(you) 3=W ; card suits: 0=♠ 1=♥ 2=♦ 3=♣
+// bid strains: 0=♣ 1=♦ 2=♥ 3=♠ 4=NT
+var SEAT_NAME=['北','東','南（你）','西'];
+var SUIT_GLYPH=['♠','♥','♦','♣'];
+var STRAIN_GLYPH=['♣','♦','♥','♠','NT'];
+var STRAIN_TRUMP=[3,2,1,0,null];
+var SUIT_STRAIN=[3,2,1,0]; // card suit -> strain
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function buildDeck(){
+  var deck=[];
+  for(var s=0;s<4;s++)for(var r=2;r<=14;r++)deck.push({s:s,r:r});
+  return deck;
+}
+function cardName(c){
+  var ranks={11:'J',12:'Q',13:'K',14:'A'};
+  return SUIT_GLYPH[c.s]+(ranks[c.r]||c.r);
+}
+function sortHand(hand){
+  return hand.slice().sort(function(a,b){return a.s-b.s||b.r-a.r;});
+}
+function deal(seed){
+  var rng=mulberry32(seed===undefined?Math.floor(Math.random()*1e9):seed);
+  var deck=buildDeck();
+  for(var i=deck.length-1;i>0;i--){
+    var j=Math.floor(rng()*(i+1)),tmp=deck[i];deck[i]=deck[j];deck[j]=tmp;
+  }
+  var hands=[[],[],[],[]];
+  deck.forEach(function(c,i){hands[i%4].push(c);});
+  return hands.map(sortHand);
+}
+function hcp(hand){
+  return hand.reduce(function(sum,c){return sum+(c.r>=11?c.r-10:0);},0);
+}
+function suitLengths(hand){
+  var lens=[0,0,0,0];
+  hand.forEach(function(c){lens[c.s]++;});
+  return lens;
+}
+function lengthPoints(hand){
+  return suitLengths(hand).reduce(function(sum,l){return sum+Math.max(0,l-4);},0);
+}
+function handPoints(hand){return hcp(hand)+lengthPoints(hand);}
+function isBalanced(hand){
+  var lens=suitLengths(hand).slice().sort(function(a,b){return a-b;});
+  return lens[0]>=2&&lens[1]>=3;
+}
+function bidValue(bid){return (bid.level-1)*5+bid.strain;}
+function bidName(bid){
+  if(!bid||bid.type==='pass')return'Pass';
+  return bid.level+STRAIN_GLYPH[bid.strain];
+}
+function highestBid(bids){
+  var best=null;
+  bids.forEach(function(b){if(b.bid.type==='bid')best=b;});
+  return best;
+}
+function auctionOver(bids){
+  if(bids.length<4)return false;
+  var last4=bids.slice(-4),last3=bids.slice(-3);
+  if(last4.every(function(b){return b.bid.type==='pass';}))return true;
+  if(highestBid(bids)&&last3.every(function(b){return b.bid.type==='pass';}))return true;
+  return false;
+}
+function isPassedOut(bids){
+  return bids.length>=4&&!highestBid(bids);
+}
+function determineContract(bids){
+  var win=highestBid(bids);
+  if(!win)return null;
+  var side=win.seat%2; // 0=NS 1=EW
+  var declarer=win.seat;
+  for(var i=0;i<bids.length;i++){
+    var b=bids[i];
+    if(b.bid.type==='bid'&&b.bid.strain===win.bid.strain&&b.seat%2===side){
+      declarer=b.seat;break;
+    }
+  }
+  return{level:win.bid.level,strain:win.bid.strain,declarer:declarer,
+    dummy:(declarer+2)%4,leader:(declarer+1)%4,
+    trump:STRAIN_TRUMP[win.bid.strain],side:side};
+}
+function desiredLevel(combined,strain){
+  if(combined>=37)return 7;
+  if(combined>=33)return 6;
+  if(strain===4){ // NT
+    if(combined>=25)return 3;
+    if(combined>=22)return 2;
+    if(combined>=20)return 1;
+    return 0;
+  }
+  if(strain>=2){ // majors
+    if(combined>=26)return 4;
+    if(combined>=23)return 3;
+    if(combined>=20)return 2;
+    if(combined>=17)return 1;
+    return 0;
+  }
+  // minors
+  if(combined>=29)return 5;
+  if(combined>=26)return 4;
+  if(combined>=23)return 3;
+  if(combined>=20)return 2;
+  if(combined>=17)return 1;
+  return 0;
+}
+function longestSuit(hand){
+  var lens=suitLengths(hand),best=0;
+  for(var s=1;s<4;s++){
+    if(lens[s]>lens[best]||(lens[s]===lens[best]&&s<2&&best>=2))best=s;
+  }
+  return best;
+}
+// Simplified natural bidding AI. Returns {type:'pass'} or {type:'bid',level,strain}
+function aiBid(hand,bids,seat){
+  var pts=handPoints(hand),points=hcp(hand),lens=suitLengths(hand);
+  var partner=(seat+2)%4;
+  var cur=highestBid(bids);
+  var partnerBids=bids.filter(function(b){return b.seat===partner&&b.bid.type==='bid';});
+  var myBids=bids.filter(function(b){return b.seat===seat&&b.bid.type==='bid';});
+  var partnerOpened=partnerBids.length>0&&
+    bids.findIndex(function(b){return b.bid.type==='bid';})===
+    bids.findIndex(function(b){return b.seat===partner&&b.bid.type==='bid';});
+  function lowestBidFor(strain){
+    for(var level=1;level<=7;level++){
+      var cand={type:'bid',level:level,strain:strain};
+      if(!cur||bidValue(cand)>bidValue(cur.bid))return cand;
+    }
+    return null;
+  }
+  // Opening / first bid by our side with no opposition bid above 1-level interference handled below
+  if(!partnerBids.length&&!myBids.length){
+    if(!cur){ // opening
+      if(pts<12)return{type:'pass'};
+      if(points>=15&&points<=17&&isBalanced(hand))return{type:'bid',level:1,strain:4};
+      return{type:'bid',level:1,strain:SUIT_STRAIN[longestSuit(hand)]};
+    }
+    // overcall: 12+ with 5+ suit, or 15-17 balanced -> 1NT if available
+    if(pts>=15&&points<=17&&isBalanced(hand)){
+      var nt=lowestBidFor(4);
+      if(nt&&nt.level===1)return nt;
+    }
+    var suit=longestSuit(hand);
+    if(pts>=12&&lens[suit]>=5){
+      var cand=lowestBidFor(SUIT_STRAIN[suit]);
+      if(cand&&(cand.level<=2||pts>=15))return cand;
+    }
+    return{type:'pass'};
+  }
+  // Partner has bid (or I have): estimate combined strength
+  var assumedPartner=0;
+  if(partnerBids.length){
+    var pFirst=partnerBids[0].bid;
+    if(partnerOpened)assumedPartner=(pFirst.strain===4&&pFirst.level===1)?16:13;
+    else assumedPartner=8;
+    if(partnerBids.length>=2)assumedPartner+=2;
+  }
+  if(myBids.length&&!partnerBids.length)assumedPartner=6;
+  var combined=pts+assumedPartner;
+  // choose strain: fit with partner's last suit, else own long suit, else NT
+  var strain=null;
+  if(partnerBids.length){
+    var pStrain=partnerBids[partnerBids.length-1].bid.strain;
+    if(pStrain!==4){
+      var pSuit=STRAIN_TRUMP[pStrain];
+      var need=pStrain>=2?3:4;
+      if(lens[pSuit]>=need)strain=pStrain;
+    }
+  }
+  if(strain===null){
+    var ls=longestSuit(hand);
+    if(lens[ls]>=5||(lens[ls]>=4&&!isBalanced(hand)))strain=SUIT_STRAIN[ls];
+    else if(isBalanced(hand))strain=4;
+    else strain=SUIT_STRAIN[ls];
+  }
+  // minimum response values
+  if(partnerOpened&&!myBids.length&&pts<6)return{type:'pass'};
+  if(!partnerBids.length&&pts<12)return{type:'pass'};
+  var want=desiredLevel(combined,strain);
+  if(want===0)return{type:'pass'};
+  var target={type:'bid',level:want,strain:strain};
+  if(cur&&bidValue(target)<=bidValue(cur.bid)){
+    // compete one level if we have a fit and decent values and opponents hold contract
+    if(cur.seat%2!==seat%2&&partnerBids.length&&pts>=9){
+      var compete=lowestBidFor(strain);
+      if(compete&&compete.level<=want+1&&compete.level<=4)return compete;
+    }
+    return{type:'pass'};
+  }
+  // don't jump beyond target: bid the target directly (simplified)
+  // but if target is below the cheapest legal bid in this strain, pass
+  var cheapest=lowestBidFor(strain);
+  if(!cheapest||cheapest.level>want)return{type:'pass'};
+  return target;
+}
+function legalCards(hand,ledSuit){
+  if(ledSuit===null||ledSuit===undefined)return hand.slice();
+  var follow=hand.filter(function(c){return c.s===ledSuit;});
+  return follow.length?follow:hand.slice();
+}
+// trick: [{seat,card}...] returns winning seat
+function trickWinner(trick,trump){
+  var led=trick[0].card.s,best=trick[0];
+  for(var i=1;i<trick.length;i++){
+    var c=trick[i].card,b=best.card;
+    var cTrump=trump!==null&&c.s===trump,bTrump=trump!==null&&b.s===trump;
+    if(cTrump&&!bTrump)best=trick[i];
+    else if(cTrump&&bTrump&&c.r>b.r)best=trick[i];
+    else if(!cTrump&&!bTrump&&c.s===led&&b.s===led&&c.r>b.r)best=trick[i];
+  }
+  return best.seat;
+}
+function aiChooseCard(hand,trick,trump,seat){
+  var led=trick.length?trick[0].card.s:null;
+  var legal=legalCards(hand,led);
+  var byRank=legal.slice().sort(function(a,b){return a.r-b.r;});
+  if(!trick.length){
+    // lead: ace of a side suit, else low from longest suit, trump if long
+    var lens=suitLengths(hand);
+    var aces=legal.filter(function(c){return c.r===14&&c.s!==trump;});
+    if(aces.length)return aces[0];
+    var suit=longestSuit(hand);
+    var inSuit=legal.filter(function(c){return c.s===suit;}).sort(function(a,b){return a.r-b.r;});
+    if(inSuit.length>=2&&inSuit[inSuit.length-1].r===13)return inSuit[inSuit.length-1];
+    return inSuit[0]||byRank[0];
+  }
+  var partner=(seat+2)%4;
+  var currentWinner=trickWinner(trick,trump);
+  if(currentWinner===partner)return byRank[0];
+  // lowest card that would win the trick so far
+  var winning=byRank.filter(function(c){
+    return trickWinner(trick.concat([{seat:seat,card:c}]),trump)===seat;
+  });
+  var isLast=trick.length===3;
+  if(winning.length){
+    var cheap=winning[0];
+    // following suit: win cheaply; trump in only if trick has honors or last seat
+    if(led!==null&&cheap.s===led)return cheap;
+    var trickHasHonor=trick.some(function(t){return t.card.r>=12;});
+    if(trickHasHonor||isLast)return cheap;
+    // otherwise discard
+  }
+  // discard: lowest from shortest non-trump suit
+  var discards=byRank.filter(function(c){return c.s!==trump;});
+  if(!discards.length)return byRank[0];
+  var lens2=suitLengths(hand);
+  discards.sort(function(a,b){return lens2[a.s]-lens2[b.s]||a.r-b.r;});
+  return discards[0];
+}
+// points scored BY declarer side (negative = defenders score that many)
+function scoreContract(contract,tricksWon){
+  var needed=6+contract.level;
+  if(tricksWon<needed)return -50*(needed-tricksWon);
+  var perTrick=contract.strain<=1?20:30;
+  var trickScore;
+  if(contract.strain===4)trickScore=40+30*(contract.level-1);
+  else trickScore=perTrick*contract.level;
+  var total=trickScore+(trickScore>=100?300:50);
+  if(contract.level===6)total+=500;
+  if(contract.level===7)total+=1000;
+  total+=(tricksWon-needed)*(contract.strain<=1?20:30);
+  return total;
+}
+// ---------- UI ----------
+var match={NS:0,EW:0},dealNo=0,dealer=2,game=null,busy=false;
+var statusEl=document.getElementById('status'),hudEl=document.getElementById('hud');
+function newDeal(){
+  dealNo++;
+  game={hands:deal(),bids:[],turn:dealer,phase:'bidding',contract:null,
+    trick:[],tricksWon:{0:0,1:0},dummyRevealed:false,leader:null};
+  document.getElementById('nextBtn').style.display='none';
+  setStatus('第 '+dealNo+' 副牌，'+SEAT_NAME[dealer]+' 發牌。叫牌開始！你有 '+hcp(game.hands[2])+' 大牌點。');
+  render();
+  advance();
+}
+function setStatus(m){statusEl.textContent=m;}
+function humanControls(seat){
+  if(seat===2)return true;
+  if(game.phase==='play'&&game.contract&&game.contract.side===0&&seat===0)return true;
+  return false;
+}
+function handVisible(seat){
+  if(seat===2)return true;
+  if(game.phase==='play'&&game.dummyRevealed&&game.contract&&seat===game.contract.dummy)return true;
+  if(game.phase==='done')return true;
+  return false;
+}
+function render(){
+  hudEl.innerHTML='<span>🏆 比賽分數 南北 <b>'+match.NS+'</b> : <b>'+match.EW+'</b> 東西（先到 1000）</span>'+
+    '<span>🃏 第 <b>'+dealNo+'</b> 副</span>'+
+    (game.contract?'<span>📜 合約 <b>'+game.contract.level+STRAIN_GLYPH[game.contract.strain]+
+      '</b> 莊家 '+SEAT_NAME[game.contract.declarer]+'</span>'+
+      '<span>墩數 南北 <b>'+game.tricksWon[0]+'</b> : <b>'+game.tricksWon[1]+'</b> 東西</span>':'');
+  for(var seat=0;seat<4;seat++){
+    var el=document.getElementById('seat'+seat);
+    var isTurn=game.phase!=='done'&&game.turn===seat;
+    el.className='seat'+(isTurn?' turn':'');
+    var title=SEAT_NAME[seat];
+    if(game.contract&&seat===game.contract.declarer)title+='（莊家）';
+    if(game.contract&&seat===game.contract.dummy)title+='（明手）';
+    if(seat===dealer&&game.phase==='bidding')title+='（發牌）';
+    var body='';
+    if(handVisible(seat)){
+      var led=game.trick.length?game.trick[0].card.s:null;
+      var legal=game.phase==='play'&&humanControls(seat)&&game.turn===seat?
+        legalCards(game.hands[seat],led):[];
+      body='<div class="hand">'+sortHand(game.hands[seat]).map(function(c){
+        var red=c.s===1||c.s===2;
+        var canPlay=legal.indexOf(c)>=0;
+        if(game.phase==='play'&&humanControls(seat)&&game.turn===seat){
+          return '<button class="pcard'+(red?' red':'')+'" data-seat="'+seat+'" data-s="'+c.s+'" data-r="'+c.r+'"'+
+            (canPlay?'':' disabled title="必須跟花色"')+'>'+cardName(c)+'</button>';
+        }
+        return '<span class="pcard'+(red?' red':'')+'">'+cardName(c)+'</span>';
+      }).join('')+'</div>';
+    }else{
+      body='<div class="backs">'+'🂠'.repeat(Math.min(game.hands[seat].length,13))+'</div>'+
+        '<div style="font-size:12px;color:var(--muted)">'+game.hands[seat].length+' 張</div>';
+    }
+    el.innerHTML='<h3>'+title+'</h3>'+body;
+  }
+  document.querySelectorAll('button.pcard').forEach(function(b){
+    b.addEventListener('click',function(){
+      playHumanCard(+b.getAttribute('data-seat'),+b.getAttribute('data-s'),+b.getAttribute('data-r'));
+    });
+  });
+  // trick area
+  var trickEl=document.getElementById('trick');
+  if(game.phase==='bidding'){
+    trickEl.innerHTML='<div>🗣️ 叫牌中…<br>輪到 <b>'+SEAT_NAME[game.turn]+'</b></div>';
+  }else if(game.trick.length){
+    trickEl.innerHTML='<div class="played">'+game.trick.map(function(t){
+      var red=t.card.s===1||t.card.s===2;
+      return '<div class="slot"><div class="pcard'+(red?' red':'')+'">'+cardName(t.card)+
+        '</div>'+SEAT_NAME[t.seat]+'</div>';
+    }).join('')+'</div>'+(game.phase==='play'?'<div>輪到 <b>'+SEAT_NAME[game.turn]+'</b></div>':'');
+  }else{
+    trickEl.innerHTML='<div>'+(game.phase==='done'?'本副結束':'等待領出…')+'</div>';
+  }
+  // auction
+  document.getElementById('auction').innerHTML=game.bids.length?
+    game.bids.map(function(b){
+      var red=b.bid.type==='bid'&&(b.bid.strain===1||b.bid.strain===2);
+      return '<span class="'+(red?'red':'')+'">'+SEAT_NAME[b.seat].replace('（你）','')+': '+bidName(b.bid)+'</span>';
+    }).join(''):'<span>尚未叫牌</span>';
+  renderBidControls();
+}
+function renderBidControls(){
+  var el=document.getElementById('bidControls');
+  if(game.phase!=='bidding'||game.turn!==2){el.innerHTML='';return;}
+  var cur=highestBid(game.bids);
+  var html='<div style="margin-bottom:8px">輪到你叫牌（'+hcp(game.hands[2])+' 大牌點，'+
+    handPoints(game.hands[2])+' 總點）：</div><div class="bidgrid">';
+  for(var level=1;level<=7;level++)for(var strain=0;strain<5;strain++){
+    var cand={type:'bid',level:level,strain:strain};
+    var legal=!cur||bidValue(cand)>bidValue(cur.bid);
+    var red=strain===1||strain===2;
+    html+='<button class="'+(red?'red':'')+'" data-level="'+level+'" data-strain="'+strain+'"'+
+      (legal?'':' disabled')+'>'+level+STRAIN_GLYPH[strain]+'</button>';
+  }
+  html+='</div><div class="toolbar"><button class="btn primary" id="passBidBtn">Pass</button></div>';
+  el.innerHTML=html;
+  el.querySelectorAll('.bidgrid button').forEach(function(b){
+    b.addEventListener('click',function(){
+      applyBid(2,{type:'bid',level:+b.getAttribute('data-level'),strain:+b.getAttribute('data-strain')});
+    });
+  });
+  document.getElementById('passBidBtn').addEventListener('click',function(){
+    applyBid(2,{type:'pass'});
+  });
+}
+function applyBid(seat,bid){
+  game.bids.push({seat:seat,bid:bid});
+  game.turn=(seat+1)%4;
+  if(auctionOver(game.bids)){
+    if(isPassedOut(game.bids)){
+      game.phase='done';
+      setStatus('四家全 Pass，流局。按「下一副牌」重新發牌。');
+      dealer=(dealer+1)%4;
+      document.getElementById('nextBtn').style.display='';
+      render();return;
+    }
+    game.contract=determineContract(game.bids);
+    game.phase='play';
+    game.turn=game.contract.leader;
+    setStatus('合約 '+game.contract.level+STRAIN_GLYPH[game.contract.strain]+
+      '，莊家 '+SEAT_NAME[game.contract.declarer]+'，明手 '+SEAT_NAME[game.contract.dummy]+
+      '。'+SEAT_NAME[game.turn]+' 首攻。');
+    render();advance();return;
+  }
+  render();advance();
+}
+function advance(){
+  if(busy||game.phase==='done')return;
+  if(game.phase==='bidding'){
+    if(game.turn===2)return;
+    busy=true;
+    setTimeout(function(){
+      busy=false;
+      var bid=aiBid(game.hands[game.turn],game.bids,game.turn);
+      applyBid(game.turn,bid);
+    },450);
+  }else if(game.phase==='play'){
+    if(humanControls(game.turn)){
+      setStatus(game.turn===2?'輪到你出牌。':'輪到明手（北家，由你代打）出牌。');
+      return;
+    }
+    busy=true;
+    setTimeout(function(){
+      busy=false;
+      var card=aiChooseCard(game.hands[game.turn],game.trick,game.contract.trump,game.turn);
+      playCard(game.turn,card);
+    },550);
+  }
+}
+function playHumanCard(seat,s,r){
+  if(busy||game.phase!=='play'||game.turn!==seat||!humanControls(seat))return;
+  var card=game.hands[seat].filter(function(c){return c.s===s&&c.r===r;})[0];
+  if(card)playCard(seat,card);
+}
+function playCard(seat,card){
+  var hand=game.hands[seat];
+  hand.splice(hand.indexOf(card),1);
+  game.trick.push({seat:seat,card:card});
+  if(game.trick.length===1&&!game.dummyRevealed){
+    game.dummyRevealed=true; // dummy revealed after opening lead
+  }
+  game.turn=(seat+1)%4;
+  render();
+  if(game.trick.length===4){
+    busy=true;
+    var winner=trickWinner(game.trick,game.contract.trump);
+    setTimeout(function(){
+      busy=false;
+      game.tricksWon[winner%2]++;
+      game.trick=[];
+      game.turn=winner;
+      var played=game.tricksWon[0]+game.tricksWon[1];
+      if(played>=13){finishDeal();return;}
+      setStatus(SEAT_NAME[winner]+' 贏得這一墩並領出。');
+      render();advance();
+    },900);
+    setStatus('這一墩由 '+SEAT_NAME[winner]+' 贏得。');
+    return;
+  }
+  advance();
+}
+function finishDeal(){
+  game.phase='done';
+  var c=game.contract;
+  var tricks=game.tricksWon[c.side];
+  var pts=scoreContract(c,tricks);
+  var needed=6+c.level;
+  var msg;
+  if(pts>=0){
+    if(c.side===0)match.NS+=pts;else match.EW+=pts;
+    msg='✅ 合約完成！'+c.level+STRAIN_GLYPH[c.strain]+' 需要 '+needed+' 墩，實得 '+tricks+
+      ' 墩，'+(c.side===0?'南北':'東西')+'家得 '+pts+' 分。';
+  }else{
+    if(c.side===0)match.EW+=-pts;else match.NS+=-pts;
+    msg='❌ 合約宕了！'+c.level+STRAIN_GLYPH[c.strain]+' 需要 '+needed+' 墩，實得 '+tricks+
+      ' 墩，防守方得 '+(-pts)+' 分。';
+  }
+  dealer=(dealer+1)%4;
+  if(match.NS>=1000||match.EW>=1000){
+    msg+=' 🏆 比賽結束：'+(match.NS>=1000?'🎉 你與北家贏得比賽！':'💀 東西家贏得比賽。')+
+      '最終比分 南北 '+match.NS+' : '+match.EW+' 東西。按「重新開始比賽」再來。';
+    document.getElementById('nextBtn').style.display='none';
+  }else{
+    document.getElementById('nextBtn').style.display='';
+  }
+  setStatus(msg);
+  render();
+}
+document.getElementById('nextBtn').addEventListener('click',newDeal);
+document.getElementById('restartBtn').addEventListener('click',function(){
+  match={NS:0,EW:0};dealNo=0;dealer=2;newDeal();
+});
+newDeal();
+window.__app={SEAT_NAME:SEAT_NAME,SUIT_GLYPH:SUIT_GLYPH,STRAIN_GLYPH:STRAIN_GLYPH,
+  buildDeck:buildDeck,deal:deal,cardName:cardName,sortHand:sortHand,hcp:hcp,
+  suitLengths:suitLengths,handPoints:handPoints,isBalanced:isBalanced,
+  bidValue:bidValue,bidName:bidName,highestBid:highestBid,auctionOver:auctionOver,
+  isPassedOut:isPassedOut,determineContract:determineContract,desiredLevel:desiredLevel,
+  aiBid:aiBid,legalCards:legalCards,trickWinner:trickWinner,aiChooseCard:aiChooseCard,
+  scoreContract:scoreContract,mulberry32:mulberry32,
+  getGame:function(){return game;},getMatch:function(){return match;}};
+})();
+</script>
+</body>
+</html>
